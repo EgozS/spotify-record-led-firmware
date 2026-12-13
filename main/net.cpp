@@ -260,6 +260,7 @@ static bool fetch_art(const char *url) {
 
 // ---------------------------------------------------------------- Polling
 
+static volatile int64_t s_last_ok_us = 0;  // last successful now-playing answer (0 = none yet)
 static char s_cur_art_url[300] = "";
 static char s_failed_art_url[300] = "";
 
@@ -308,6 +309,7 @@ static int poll_once(void) {
                           nullptr, &b);
     int wait = POLL_INTERVAL_MS;
 
+    if (st == 204 || (st == 200 && b.data && !b.overflow)) s_last_ok_us = esp_timer_get_time();
     if (st == 204) {
         set_playback(false, false);
     } else if (st == 200 && b.data && !b.overflow) {
@@ -385,6 +387,14 @@ NetState net_get_state(void) {
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     NetState s = s_state;
     xSemaphoreGive(s_mutex);
+    // Failsafe: no successful Spotify answer for a few minutes (Wi-Fi/internet gone) means the
+    // last known song is stale, so stop pretending something is playing.
+    s.offline = s_last_ok_us != 0 && esp_timer_get_time() - s_last_ok_us > (int64_t)OFFLINE_AFTER_S * 1000000;
+    if (s.offline) {
+        s.has_track = false;
+        s.playing = false;
+        s.has_art = false;
+    }
     s.setup_mode = portal_active();
     s.ota_active = ota_active();
     s.ota_percent = ota_percent();

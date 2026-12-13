@@ -14,6 +14,22 @@ static long days_from_civil(int y, unsigned m, unsigned d) {
     return era * 146097 + (long)doe - 719468;
 }
 
+Occasion counter_occasion(const char *birthday, const char *anniversary, const char *since, int tz_min, int *years) {
+    *years = 0;
+    time_t now = time(nullptr);
+    if (now < 1704067200) return OCCASION_NONE;  // clock not synced yet
+
+    time_t local = now + (long)tz_min * 60;
+    struct tm t;
+    gmtime_r(&local, &t);
+    char today[8];
+    strftime(today, sizeof(today), "%m-%d", &t);
+    *years = t.tm_year + 1900 - atoi(since);
+    if (strcmp(today, birthday) == 0) return OCCASION_BIRTHDAY;
+    if (strcmp(today, anniversary) == 0 && *years > 0) return OCCASION_ANNIVERSARY;
+    return OCCASION_NONE;
+}
+
 int counter_days(const char *since, int tz_min) {
     time_t now = time(nullptr);
     if (now < 1704067200) return -1;  // before 2024-01-01: clock not synced yet

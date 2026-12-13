@@ -6,6 +6,7 @@
 #include "freertos/task.h"
 #include "driver/gpio.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "esp_heap_caps.h"
 #include "hub75.h"
 
@@ -161,10 +162,13 @@ extern "C" void app_main(void) {
     enum Override { OV_AUTO, OV_COUNTER, OV_RECORD };
     Override override_view = OV_AUTO;
     bool prev_playing = false;
-    int64_t idle_since_us = esp_timer_get_time();
-    bool btn_down = false, long_fired = false;
+    // Start as if already idle: the board opens on the counter and switches to the record when a song plays.
+    int64_t idle_since_us = esp_timer_get_time() - (int64_t)AUTO_COUNTER_AFTER_S * 1000000;
+    bool btn_down = false, long_fired = false, reset_fired = false;
     int64_t btn_down_us = 0;
     int days = -1;
+    Occasion occasion = OCCASION_NONE;
+    int years = 0;
     int64_t days_check_us = 0;
 
     while (1) {
@@ -218,7 +222,7 @@ extern "C" void app_main(void) {
             override_view = OV_AUTO;
             if (!playing_now) idle_since_us = now_us;
         }
-        bool auto_counter = !playing_now && (now_us - idle_since_us) >= (int64_t)AUTO_COUNTER_AFTER_S * 1000000;
+        bool auto_counter = !playing_now && (st.offline || (now_us - idle_since_us) >= (int64_t)AUTO_COUNTER_AFTER_S * 1000000);
         bool show_counter = override_view == OV_COUNTER || (override_view == OV_AUTO && auto_counter);
 
         // BOOT button: click toggles the view, a long press opens the setup hotspot
@@ -231,8 +235,17 @@ extern "C" void app_main(void) {
             long_fired = true;
             printf("BOOT button held: opening setup hotspot\n");
             portal_start();
+        } else if (pressed && btn_down && long_fired && !reset_fired &&
+                   now_us - btn_down_us > (int64_t)FACTORY_RESET_MS * 1000) {
+            reset_fired = true;
+            printf("BOOT button held 10 s: factory reset\n");
+            config_erase();
+            ota_confirm_boot();  // never let a rollback undo the reset
+            vTaskDelay(pdMS_TO_TICKS(200));
+            esp_restart();
         } else if (!pressed && btn_down) {
             btn_down = false;
+            reset_fired = false;
             if (!long_fired && now_us - btn_down_us > 40000) {
                 override_view = show_counter ? OV_RECORD : OV_COUNTER;
                 show_counter = override_view == OV_COUNTER;
@@ -243,6 +256,7 @@ extern "C" void app_main(void) {
         if (now_us - days_check_us > 1000000) {  // recompute once a second
             days_check_us = now_us;
             days = counter_days(TOGETHER_SINCE, cfg.tz_min);
+            occasion = counter_occasion(BIRTHDAY_DATE, ANNIVERSARY_DATE, TOGETHER_SINCE, cfg.tz_min, &years);
         }
 
         // A freshly installed update that has run healthy for 45 s is kept; otherwise the bootloader
@@ -257,7 +271,7 @@ extern "C" void app_main(void) {
         } else if (st.setup_mode) {
             screen_setup_render((uint32_t)(now_us / 1000), lv.scale, s_frame);
         } else if (show_counter) {
-            screen_counter_render((uint32_t)(now_us / 1000), days, lv.scale, s_frame);
+            screen_counter_render((uint32_t)(now_us / 1000), days, occasion, years, lv.scale, s_frame);
         } else {
             disc_render(angle, lv.scale, s_frame);
         }

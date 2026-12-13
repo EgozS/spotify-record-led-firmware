@@ -7,6 +7,7 @@
 #include "esp_random.h"
 
 #include "app_config.h"
+#include "celebrate.h"
 #include "disc.h"  // DISC_SIZE
 
 // 3x5 font, one byte per row, low 3 bits = pixels (MSB on the left).
@@ -322,30 +323,113 @@ static void draw_stars(uint32_t t_ms, uint8_t phase, uint8_t *out) {
     }
 }
 
-void screen_counter_render(uint32_t t_ms, int days, uint8_t scale, uint8_t *out) {
-    if (!s_pal_ready) build_palette();
+// ---------------------------------------------------------------- Special days
+
+// Small caption with a dark outline so it stays readable over balloons and hearts.
+// color == nullptr gives every letter its own, slowly cycling rainbow color.
+static void caption(uint8_t *out, int y, const char *s, const uint8_t *color, uint32_t shift) {
+    const int n = (int)strlen(s);
+    const int x0 = (DISC_SIZE - (n * 4 - 1)) / 2;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < n; i++) {
+            const uint8_t *gl = glyph(s[i]);
+            const uint8_t *c = color ? color : celebrate_color(i + shift);
+            for (int row = 0; row < 5; row++) {
+                for (int col = 0; col < 3; col++) {
+                    if (!(gl[row] & (4 >> col))) continue;
+                    const int x = x0 + i * 4 + col, yy = y + row;
+                    if (pass) {
+                        put(out, x, yy, c[0], c[1], c[2]);
+                        continue;
+                    }
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++) {
+                            const int ox = x + dx, oy = yy + dy;
+                            if (ox < 0 || oy < 0 || ox >= DISC_SIZE || oy >= DISC_SIZE) continue;
+                            uint8_t *p = &out[(oy * DISC_SIZE + ox) * 3];
+                            for (int k = 0; k < 3; k++) p[k] /= 4;
+                        }
+                }
+            }
+        }
+    }
+}
+
+// Anniversary palette: crimson -> rose -> gold -> rose.
+static uint8_t s_pal_love[256][3];
+
+static void build_love_palette(void) {
+    static const float kStops[5][3] = {
+        {255, 30, 70}, {255, 80, 130}, {255, 190, 70}, {255, 80, 130}, {255, 30, 70},
+    };
+    for (int i = 0; i < 256; i++) {
+        float x = i * 4.0f / 256.0f;
+        int k = (int)x;
+        float f = x - k;
+        f = f * f * (3.0f - 2.0f * f);
+        for (int c = 0; c < 3; c++)
+            s_pal_love[i][c] = (uint8_t)(kStops[k][c] + (kStops[k + 1][c] - kStops[k][c]) * f);
+    }
+}
+
+void screen_counter_render(uint32_t t_ms, int days, Occasion occasion, int years, uint8_t scale, uint8_t *out) {
+    if (!s_pal_ready) {
+        build_palette();
+        build_love_palette();
+    }
     if (days != s_counter_days) {
         build_counter_image(days);
         s_counter_days = days;
     }
-    const uint8_t phase = (uint8_t)(((uint64_t)t_ms * 256 / GRADIENT_PERIOD_MS) & 255);
+    const bool love = occasion == OCCASION_ANNIVERSARY;
+    const uint32_t period = love ? 4000 : GRADIENT_PERIOD_MS;
+    const uint8_t phase = (uint8_t)(((uint64_t)t_ms * 256 / period) & 255);
+
+    // Background layer
+    memset(out, 0, DISC_SIZE * DISC_SIZE * 3);
+    if (occasion == OCCASION_BIRTHDAY) celebrate_balloons(t_ms, out);
+    if (love) celebrate_hearts(t_ms, out);
+
+    // The number. On the anniversary its halo throbs like a heartbeat and a white glint sweeps across.
+    const int halo_pct = love ? 45 + (int)(50 * celebrate_beat(t_ms)) : 45;
+    const int glint_at = (int)((t_ms % 3000) * 70 / 3000) - 10;
     for (int i = 0; i < DISC_SIZE * DISC_SIZE; i++) {
         uint8_t *o = &out[i * 3];
         const uint8_t cv = s_cover[i], gl = s_glow[i];
-        if (!cv && !gl) {
-            o[0] = o[1] = o[2] = 0;
-            continue;
+        if (!cv && !gl) continue;
+        const uint8_t *c = (love ? s_pal_love : s_pal)[(uint8_t)(s_pos[i] + phase)];
+        // Balloons and hearts are darkened close to the digits so the number stays readable
+        const int near_digit = gl * 3 > 255 ? 255 : gl * 3;
+        const int dim = 255 - near_digit * 8 / 10;
+        int glint = 0;
+        if (love) {
+            int dist = (i % DISC_SIZE) + (i / DISC_SIZE) / 2 - glint_at;
+            if (dist < 0) dist = -dist;
+            if (dist < 5) glint = (5 - dist) * 43;
         }
-        const uint8_t *c = s_pal[(uint8_t)(s_pos[i] + phase)];
         // Stroke: palette color lifted a little toward white so the digits stay crisp; halo: dimmer palette color
         for (int k = 0; k < 3; k++) {
             int stroke = c[k] + ((255 - c[k]) * 22) / 100;
-            int halo = (c[k] * gl) / 255 * 45 / 100;
-            int v = (stroke * cv) / 255 + (halo * (255 - cv)) / 255;
+            stroke += ((255 - stroke) * glint) / 255;
+            int halo = (c[k] * gl) / 255 * halo_pct / 100;
+            int v = (o[k] * dim / 255) * (255 - cv) / 255 + (stroke * cv) / 255 + (halo * (255 - cv)) / 255;
             o[k] = (uint8_t)(v > 255 ? 255 : v);
         }
     }
-    draw_stars(t_ms, phase, out);
+
+    // Foreground layer
+    if (occasion == OCCASION_BIRTHDAY) {
+        celebrate_butterflies(t_ms, out);
+        caption(out, 3, "HAPPY", nullptr, t_ms / 330);
+        caption(out, 55, "BIRTHDAY", nullptr, t_ms / 330 + 3);
+    } else if (love) {
+        static const uint8_t kGold[3] = {255, 195, 80};
+        char text[16];
+        snprintf(text, sizeof(text), years == 1 ? "%d YEAR" : "%d YEARS", years);
+        caption(out, 54, text, kGold, 0);
+    } else {
+        draw_stars(t_ms, phase, out);
+    }
     apply_scale(out, scale);
 }
 

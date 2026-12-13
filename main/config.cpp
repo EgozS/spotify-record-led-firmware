@@ -48,6 +48,15 @@ bool config_load(AppConfig *c) {
     return c->ssid[0] != 0;
 }
 
+bool config_erase(void) {
+    nvs_ready();
+    nvs_handle_t h;
+    if (nvs_open("cfg", NVS_READWRITE, &h) != ESP_OK) return false;
+    bool ok = nvs_erase_all(h) == ESP_OK && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
 bool config_save(const AppConfig *c) {
     nvs_ready();
     nvs_handle_t h;

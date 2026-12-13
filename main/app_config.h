@@ -28,11 +28,21 @@
 // replaces this with the phone's own value.
 #define TZ_OFFSET_MIN_DEFAULT 0
 
+// Special days ("MM-DD"), shown on the counter screen.
+// BIRTHDAY_DATE: balloons and butterflies. ANNIVERSARY_DATE: hearts and the number of years.
+#define BIRTHDAY_DATE "01-10"
+#define ANNIVERSARY_DATE "04-07"
+
 // With nothing playing for this long, the disc switches to the counter by itself.
 #define AUTO_COUNTER_AFTER_S 300
 
+// If Spotify cannot be reached for this long (network died), the disc stops spinning and shows the counter.
+#define OFFLINE_AFTER_S 180
+
 // Holding the BOOT button this long opens the setup hotspot again.
 #define LONG_PRESS_MS 3000
+// Holding it this long erases all saved settings (factory reset) and restarts into setup.
+#define FACTORY_RESET_MS 10000
 
 // ---- Album art color correction (the panel's LEDs are red-heavy and look too punchy) ----
 // ART_SATURATION: 1.0 = unchanged, lower = paler. ART_GAIN_*: per-channel brightness (<= 1.0);
@@ -45,7 +55,7 @@
 // ---- Over-the-air updates ----
 // Increase FW_BUILD with every release you publish; boards only install a build that is higher
 // than the one they are running.
-#define FW_BUILD 7
+#define FW_BUILD 12
 // Small JSON file in this (public) repo's ota/ folder: {"build": N, "url": "https://.../led-proj-N.bin"}
 #define OTA_MANIFEST_URL "https://raw.githubusercontent.com/EgozS/spotify-record-led-firmware/main/ota/manifest.json"
 #define OTA_FIRST_CHECK_S 40          // wait this long after Wi-Fi comes up before the first check

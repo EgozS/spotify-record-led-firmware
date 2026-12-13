@@ -13,5 +13,8 @@ struct AppConfig {
 // Returns true when a Wi-Fi SSID is known.
 bool config_load(AppConfig *out);
 
+// Erases every saved setting (Wi-Fi, Spotify token, time zone).
+bool config_erase(void);
+
 // Saves settings to flash. Returns true on success.
 bool config_save(const AppConfig *c);
