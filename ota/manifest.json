@@ -1,6 +1,6 @@
 {
-  "build": 10,
-  "url": "https://raw.githubusercontent.com/EgozS/spotify-record-led-firmware/main/ota/led-proj-10.bin",
-  "sha256": "5b90592631a12eeb61e1f1615b454101ddedf3b40d81b0af569c7eb517de01f8",
-  "size": 1091680
+  "build": 11,
+  "url": "https://raw.githubusercontent.com/EgozS/spotify-record-led-firmware/main/ota/led-proj-11.bin",
+  "sha256": "acf9b88f1705848e286c89b160d870a8f887af09f1ff257109371b891652518e",
+  "size": 1091696
 }
